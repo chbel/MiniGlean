@@ -1,8 +1,8 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, FolderPlus, LoaderCircle, Upload } from "lucide-react";
+import { FileText, FolderPlus, LoaderCircle, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Button, ConfirmDialog, Dialog, Empty, ErrorNote, Field, inputClass, Loading, messageOf, PageHeader, useAction, useToast } from "../components/ui";
+import { Button, ConfirmDialog, Dialog, Empty, ErrorNote, Field, IconButton, inputClass, Loading, messageOf, PageHeader, useAction, useToast } from "../components/ui";
 import { api } from "../lib/api";
 import { useMe } from "../lib/auth";
 import { formatDate, formatSize, plural } from "../lib/text";
@@ -31,6 +31,7 @@ export function LibraryPage() {
   const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [dialog, setDialog] = useState<"create" | "rename" | "delete" | null>(null);
+  const [deleting, setDeleting] = useState<Doc | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -121,8 +122,8 @@ export function LibraryPage() {
           ) : (
             <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
               {documents.data.items.map((doc) => (
-                <li key={doc.id}>
-                  <Link to={`/library/${doc.id}`} className="flex items-center gap-4 px-4 py-3.5 transition hover:bg-sunken/60">
+                <li key={doc.id} className="flex items-center pr-2 transition hover:bg-sunken/60">
+                  <Link to={`/library/${doc.id}`} className="flex min-w-0 flex-1 items-center gap-4 py-3.5 pl-4 pr-2">
                     <FileText className="size-5 shrink-0 text-muted" aria-hidden />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-semibold" dir="auto">{doc.title}</p>
@@ -131,8 +132,9 @@ export function LibraryPage() {
                       </p>
                     </div>
                     <span className="hidden text-sm text-muted sm:block">{formatDate(doc.createdAt)}</span>
-                    <span className="w-28 text-right text-sm"><StatusText doc={doc} /></span>
+                    <span className="shrink-0 text-right text-sm sm:w-28"><StatusText doc={doc} /></span>
                   </Link>
+                  {doc.canManage ? <IconButton label={`Delete ${doc.title}`} onClick={() => setDeleting(doc)}><Trash2 className="size-4" /></IconButton> : <span className="w-9 shrink-0" />}
                 </li>
               ))}
             </ul>
@@ -149,6 +151,17 @@ export function LibraryPage() {
         )}
       </div>
 
+      {deleting && (
+        <ConfirmDialog title={`Delete ${deleting.title}?`} action="Delete document" onClose={() => setDeleting(null)}
+          onConfirm={async () => {
+            await api.delete(`/api/documents/${deleting.id}`);
+            if (documents.data?.items.length === 1 && page > 1) setPage(page - 1);
+            refresh();
+            toast("Document deleted.");
+          }}>
+          The file is removed for good and can't be found or asked about anymore.
+        </ConfirmDialog>
+      )}
       {dialog === "create" && <CollectionDialog title="New collection" action="Create collection" onClose={() => setDialog(null)}
         onSave={async (name) => { const c = await api.post<Collection>("/api/collections", { name }); refresh(); setCollectionId(c.id); }} />}
       {dialog === "rename" && selected && <CollectionDialog title="Rename collection" action="Save name" name={selected.name} onClose={() => setDialog(null)}

@@ -117,6 +117,19 @@ test("files that are too large are refused before uploading", async () => {
   expect(calls).not.toContain("POST /api/documents");
 });
 
+test("a document is deleted from the library only after confirming, and only by people who may", async () => {
+  const doc = { id: "d1", title: "Wrong file", fileName: "wrong.pdf", extension: ".pdf", size: 10, status: "Ready", error: null, collectionId: null, collectionName: null, uploadedBy: "Ana", canManage: true, createdAt: "2027-01-01T10:00:00Z", summary: null, suggestedQuestions: [] };
+  let items = [doc, { ...doc, id: "d2", title: "Someone else's file", canManage: false }];
+  serve({ ...signedIn, "GET /api/documents": () => json({ items, total: items.length }), "DELETE /api/documents/d1": () => { items = items.slice(1); return new Response(null, { status: 204 }); } });
+  const user = open("/library");
+  await user.click(await screen.findByRole("button", { name: "Delete Wrong file" }));
+  expect(screen.queryByRole("button", { name: "Delete Someone else's file" })).not.toBeInTheDocument();
+  expect(calls).not.toContain("DELETE /api/documents/d1");
+  await user.click(screen.getByRole("button", { name: "Delete document", hidden: true }));
+  await waitFor(() => expect(screen.queryByText("Wrong file")).not.toBeInTheDocument());
+  expect(screen.getByText("Someone else's file")).toBeInTheDocument();
+});
+
 test("members do not see admin pages", async () => {
   const member = { ...workspace, role: "Member" };
   serve({ "POST /api/auth/refresh": () => json({ ...session, me: { ...session.me, workspace: member, workspaces: [member] } }) });
