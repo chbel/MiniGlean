@@ -3,7 +3,7 @@ import remarkGfm from "remark-gfm";
 import { linkCitations } from "../lib/text";
 import type { Source } from "../lib/types";
 
-/** Renders model output. Images are dropped, so a document cannot make the page load outside addresses. */
+/** Renders model output. Models write <br> in tables, but HTML is never rendered, so it becomes a space. Images are dropped, so a document cannot make the page load outside addresses. */
 export function Answer({ text, sources, onCite }: { text: string; sources: Source[]; onCite: (source: Source) => void }) {
   return (
     <div className="prose-answer" dir="auto">
@@ -21,7 +21,7 @@ export function Answer({ text, sources, onCite }: { text: string; sources: Sourc
           );
         },
       }}>
-        {linkCitations(text, sources)}
+        {linkCitations(text.replace(/<br\s*\/?>/gi, " "), sources)}
       </Markdown>
     </div>
   );

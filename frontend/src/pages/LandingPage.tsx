@@ -40,7 +40,7 @@ export function LandingPage() {
           ))}
         </section>
       </main>
-      <footer className="mx-auto max-w-6xl px-5 pb-10 text-sm text-muted">Runs on open-weight models: gpt-oss-120b, Qwen3 and BGE-M3.</footer>
+      <footer className="mx-auto max-w-6xl px-5 pb-10 text-sm text-muted">Runs on open-weight models: gpt-oss-120b, Gemma 4 and BGE-M3.</footer>
     </div>
   );
 }
