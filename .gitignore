@@ -20,3 +20,4 @@ Uploads/
 frontend/dist/
 *.tsbuildinfo
 TestResults/
+tools/dev-db/data/

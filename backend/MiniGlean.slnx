@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="src/MiniGlean.Api/MiniGlean.Api.csproj" />
+  <Project Path="tests/MiniGlean.Tests/MiniGlean.Tests.csproj" />
 </Solution>
