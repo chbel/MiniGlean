@@ -11,7 +11,8 @@ public static class ConnectionStrings
 
         var uri = new Uri(value);
         var userInfo = uri.UserInfo.Split(':', 2);
-        var local = uri.Host is "localhost" or "127.0.0.1";
+        // Names without a dot are machines on the same private network, which rarely have certificates.
+        var local = uri.Host == "127.0.0.1" || !uri.Host.Contains('.');
         return new NpgsqlConnectionStringBuilder
         {
             Host = uri.Host,

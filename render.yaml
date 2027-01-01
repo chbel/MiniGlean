@@ -1,0 +1,19 @@
+# Render blueprint: one free web service that serves both the website and the API.
+services:
+  - type: web
+    name: miniglean
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 8080
+      - key: Jwt__Key
+        generateValue: true
+      - key: ConnectionStrings__Database
+        sync: false
+      - key: Ai__CloudflareAccountId
+        sync: false
+      - key: Ai__ApiKey
+        sync: false

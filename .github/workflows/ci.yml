@@ -52,3 +52,28 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+
+  # Builds the image that gets deployed and runs it with the memory of a free host.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t miniglean .
+      - name: Start with a database
+        run: |
+          docker network create app
+          docker run -d --name db --network app -e POSTGRES_PASSWORD=postgres pgvector/pgvector:pg17
+          timeout 60 sh -c 'until docker exec db pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
+          docker run -d --name web --network app -p 8080:8080 --memory 512m \
+            -e ConnectionStrings__Database='postgresql://postgres:postgres@db/postgres' \
+            -e Jwt__Key="$(openssl rand -base64 48)" miniglean
+      - name: Check website and API
+        run: |
+          timeout 60 sh -c 'until curl -fs localhost:8080/health; do sleep 1; done'
+          curl -fs localhost:8080/ask | grep -q '<div id="root">'
+          curl -fs localhost:8080/api/auth/register -H 'Content-Type: application/json' \
+            -d '{"name":"Ana","email":"ana@example.com","password":"correct horse battery","workspaceName":"Acme"}' | grep -q accessToken
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/api/documents)" = 401
+      - if: failure()
+        run: docker logs web

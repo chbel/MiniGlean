@@ -1,68 +1,62 @@
-# Base de Connaissances Multi-Tenant avec RAG - Analyse Technique Approfondie
+# Guide technique
 
-Ce projet est un système de base de connaissances professionnel conçu pour le multi-tenant, permettant à différentes organisations (tenants) de maintenir leurs propres ensembles de documents isolés et d'interagir avec eux via une interface de Chat propulsée par l'IA (RAG - Retrieval-Augmented Generation).
+## Vue d'ensemble
 
-## 🚀 Présentation du Projet
+Une seule application ASP.NET Core sert le site et l'API, et PostgreSQL stocke toutes les données.
 
-Le système permet aux utilisateurs de télécharger des documents (PDF, DOCX, TXT), qui sont ensuite traités et stockés dans une base de données vectorielle. Les utilisateurs peuvent ensuite "discuter" avec ces documents, recevant des réponses basées spécifiquement sur le contenu de leurs fichiers téléchargés.
+| Dossier | Contenu |
+|---|---|
+| `backend/src/MiniGlean.Api/Domain` | Entités |
+| `.../Data` | Contexte de base de données, isolation des espaces, migrations |
+| `.../Auth` | Sessions, rôles, invitations |
+| `.../Documents` | Lecture, découpage et indexation des fichiers |
+| `.../Chat` | Recherche hybride et agent de réponse |
+| `.../Ai` | Client de l'hébergeur de modèles |
+| `.../Controllers` | Points d'accès HTTP |
+| `backend/tests` | Tests sur un vrai PostgreSQL |
+| `frontend/src` | Site web |
+| `tools` | Base de données locale et lanceur |
 
-### 🛠 Stack Technique et Justifications
+## Comment les espaces restent séparés
 
-#### 1. Backend : .NET 10 (C#)
-- **Pourquoi :** .NET 10 offre des performances de niveau entreprise, un typage fort et un excellent support pour les opérations asynchrones (async/await), ce qui est crucial lors du traitement de fichiers volumineux et de la communication avec des services d'IA.
-- **Architecture :** Utilise le modèle de **Clean Architecture**. Cela sépare la logique métier (`Core`) de l'implémentation technique (`Infrastructure`), rendant le système plus facile à maintenir et à tester.
+Tous les espaces de travail partagent les mêmes tables, et chaque ligne porte un `WorkspaceId`.
 
-#### 2. Base de Données Relationnelle : SQL Server
-- **Ce qu'elle stocke :** Les utilisateurs, les métadonnées des Tenants, les informations sur les documents (noms de fichiers, dates d'upload) et les relations Utilisateur-Tenant.
-- **Pourquoi SQL Server :** Pour les données "structurées", une base de données relationnelle est la norme. Elle assure la **conformité ACID**, ce qui signifie que vos comptes utilisateurs et vos paramètres de tenant sont toujours cohérents et protégés contre la corruption.
-- **Comment ça marche ici :** Elle gère le côté "Administratif". Quand vous vous connectez, SQL Server vérifie qui vous êtes et à quel `TenantId` vous appartenez.
+1. L'identifiant de l'espace se trouve dans le jeton d'accès signé. Le navigateur ne peut pas en choisir un autre. Le jeton est signé, pas chiffré : on peut lire son contenu, mais pas le modifier.
+2. À chaque requête, l'API vérifie en base que l'utilisateur est toujours membre et charge son rôle. Un retrait prend donc effet immédiatement.
+3. `AppDbContext` ajoute un filtre à chaque entité qui implémente `IWorkspaceOwned`. Une boucle s'en charge, donc une nouvelle entité ne peut pas être oubliée.
+4. À l'enregistrement, les nouvelles lignes reçoivent l'espace courant, et modifier une ligne d'un autre espace déclenche une erreur.
 
-#### 3. Base de Données Vectorielle : Qdrant
-- **Ce qu'elle stocke :** Les "Embeddings" (représentations mathématiques de fragments de texte).
-- **Pourquoi Qdrant :** Les bases de données classiques (comme SQL Server) sont douées pour trouver des correspondances exactes (ex: "Trouver le document où ID = 5"). Cependant, elles sont inefficaces pour trouver un "sens". Qdrant est une **Base de Données Vectorielle** conçue pour la **Recherche Sémantique**. Elle peut trouver du texte qui *signifie* la même chose que la question, même si les mots exacts sont différents.
-- **Comment ça marche :** 
-    - Le texte est converti en une liste de nombres (un vecteur).
-    - Qdrant stocke ces vecteurs dans un espace à haute dimension.
-    - Quand un utilisateur pose une question, Qdrant calcule la "distance" entre le vecteur de la question et les vecteurs des documents. Les vecteurs les "plus proches" sont les informations les plus pertinentes.
+## Sessions
 
-#### 4. Service RAG : Python (LangChain)
-- **Pourquoi Python :** Python est l'écosystème roi de l'IA. Des bibliothèques comme LangChain, PyPDF et Sentence-Transformers sont nativement en Python, ce qui en fait le choix logique pour la couche "Intelligence".
-- **Comment ça marche :** Il agit comme un pont. Il lit le fichier brut $\rightarrow$ le découpe en fragments $\rightarrow$ génère des vecteurs $\rightarrow$ les pousse dans Qdrant.
+- Le jeton d'accès dure 15 minutes et n'existe que dans la mémoire de la page.
+- Le jeton de renouvellement est dans un cookie `HttpOnly`, `SameSite=Strict`. Il change à chaque usage, et seule son empreinte est stockée.
+- Si un ancien jeton est réutilisé, toute la session prend fin, car il a pu être volé. Une réutilisation dans les 20 secondes est acceptée, car deux onglets peuvent se renouveler en même temps.
 
-#### 5. Conteneurisation : Docker
-- **Pourquoi Docker :** Ce projet a une architecture "polyglotte" complexe (C#, Python, SQL Server, Qdrant). L'installer manuellement serait un cauchemar de conflits de versions (ex: "Python 3.11 est requis mais vous avez la 3.9").
-- **Comment ça marche :** Docker encapsule chaque composant dans une **Image**.
-    - L'image `.NET` contient l'environnement d'exécution de l'API.
-    - L'image `Python` contient toutes les bibliothèques d'IA.
-    - L'image `Qdrant` est le moteur vectoriel pré-configuré.
-    - Cela garantit que l'application fonctionne *exactement* de la même manière sur le PC de votre partenaire, le vôtre, ou un serveur cloud.
+## Du fichier au texte consultable
 
-## ⚙️ Flux de Travail Détaillé (La vie d'un document)
+1. Le fichier est contrôlé d'après son contenu réel, pas seulement son extension, puis stocké dans PostgreSQL.
+2. Un service en arrière-plan prend le prochain document en attente. La file est la colonne `Status`, donc un redémarrage ne perd rien.
+3. Le texte est extrait puis découpé en passages de 1 000 caractères au plus, avec 150 caractères de chevauchement pour ne pas couper une idée en deux.
+4. `bge-m3` transforme chaque passage en 1 024 nombres qui représentent son sens.
+5. Le modèle rédige un résumé et trois questions. Si cette étape échoue, le document reste consultable.
 
-### Phase 1 : Ingestion (Écriture en mémoire)
-1. **Upload :** L'utilisateur télécharge `Manuel.pdf` via le frontend React $\rightarrow$ API .NET.
-2. **Stockage :** L'API .NET enregistre le fichier et crée un enregistrement dans **SQL Server** (`DocumentID: 101, TenantID: 'Entreprise_A'`).
-3. **Traitement :** Le **Service Python** récupère le fichier.
-4. **Découpage (Chunking) :** Le service divise le PDF de 50 pages en 1 000 petits morceaux de 500 caractères chacun.
-5. **Embedding :** Chaque morceau est envoyé à un modèle d'embedding qui transforme "La politique de l'entreprise est..." en `[0.12, -0.05, 0.88, ...]`.
-6. **Indexation Vectorielle :** Ces vecteurs sont sauvegardés dans **Qdrant** sous la collection `Entreprise_A`.
+## De la question à la réponse
 
-### Phase 2 : Récupération (Poser une question)
-1. **Question :** L'utilisateur demande : "Quelle est la politique de vacances ?"
-2. **Vecteur de Requête :** Le service Python convertit cette question en vecteur.
-3. **Recherche Sémantique :** Le service demande à **Qdrant** : *"Donne-moi les 3 vecteurs les plus similaires dans la collection 'Entreprise_A' à ce vecteur de question."*
-4. **Assemblage du Contexte :** Qdrant renvoie le texte original associé à ces 3 vecteurs.
-5. **Génération LLM :** Le système envoie les informations suivantes à l'IA :
-   > "Tu es un assistant utile. Utilise uniquement le contexte suivant pour répondre : [Fragment 1], [Fragment 2], [Fragment 3]. Question : Quelle est la politique de vacances ?"
-6. **Réponse Finale :** L'IA fournit une réponse précise basée sur l'original du document.
+1. **Planifier.** Le modèle reformule la question en une à trois recherches autonomes, en s'appuyant sur la conversation.
+2. **Chercher.** Chaque recherche se fait par le sens (distance cosinus) et par les mots (recherche plein texte de PostgreSQL). La fusion des rangs réciproques combine les listes.
+3. **Vérifier** (recherche approfondie seulement). Le modèle juge si les passages suffisent et peut relancer une recherche, deux fois au plus.
+4. **Répondre.** Le modèle répond uniquement à partir des passages numérotés et les cite. Le texte s'affiche au fil de l'écriture (server-sent events).
 
-## 🏗 Tableau Récapitulatif
+L'absence d'index vectoriel approché est voulue. Parcourir exactement un espace est rapide à cette échelle, alors qu'un index partagé peut manquer des résultats une fois filtré.
 
-| Composant | Technologie | Rôle | Type de Données | Pourquoi ? |
-| :--- | :--- | :--- | :--- | :--- |
-| **API** | .NET 10 | Orchestration | Logique/Requêtes | Performance et Sécurité |
-| **Frontend** | React | UI/UX | Entrées Utilisateur | SPA Moderne et Responsive |
-| **DB Admin** | SQL Server | Gestion | Structurées/Relationnelles | Cohérence des données (ACID) |
-| **DB Connaissances** | Qdrant | Recherche Sémantique | Non-structurées/Vecteurs | Trouver le "Sens" et non juste les "Mots" |
-| **Moteur IA** | Python | Traitement | Embeddings/LLM | Meilleures bibliothèques d'IA |
-| **Infrastructure**| Docker | Déploiement | Environnement | Portabilité et Isolation |
+## Sécurité
+
+- Les documents ne sont pas fiables : les consignes demandent au modèle d'ignorer les instructions qu'ils contiennent, et le site supprime les images des réponses. L'injection de consignes ne peut pas être totalement exclue, mais une réponse n'a accès qu'à l'espace de la personne qui pose la question.
+- La connexion et les appels à l'IA sont limités en fréquence, et une politique de sécurité du contenu stricte est appliquée.
+- Les secrets viennent de variables d'environnement. En production, l'application refuse de démarrer sans une clé `Jwt__Key` solide.
+
+## Limites connues
+
+- Le service d'indexation suppose une seule instance active.
+- Les fichiers sont stockés dans la base, ce qui convient à de petites équipes. L'offre gratuite de Neon contient 1 Go par projet.
+- Le quota gratuit de Cloudflare se renouvelle chaque jour. L'application prévient lorsqu'il est épuisé.
