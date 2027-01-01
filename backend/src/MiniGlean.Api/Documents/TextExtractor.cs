@@ -41,7 +41,8 @@ public static class TextExtractor
     private static List<PageText> ReadPdf(byte[] content)
     {
         using var pdf = PdfDocument.Open(content);
-        return pdf.GetPages().Select(p => new PageText(p.Number, ContentOrderTextExtractor.GetText(p, true))).ToList();
+        return pdf.GetPages().Select(p => new PageText(p.Number,
+            GluedWords.Separate(ContentOrderTextExtractor.GetText(p, true), p.GetWords().Select(w => w.Text).ToList()))).ToList();
     }
 
     private static string ReadDocx(byte[] content)
