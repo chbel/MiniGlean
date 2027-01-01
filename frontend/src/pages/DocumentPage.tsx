@@ -90,7 +90,7 @@ export function DocumentPage() {
               );
             })}
           </article>
-          <aside className="order-1 space-y-7 text-sm lg:order-2">
+          <aside className="order-1 space-y-7 self-start text-sm lg:sticky lg:top-8 lg:order-2">
             {doc.summary && <section><h2 className="mb-1.5 font-semibold">Summary</h2><p dir="auto" className="leading-relaxed text-muted">{doc.summary}</p></section>}
             {doc.suggestedQuestions.length > 0 && (
               <section>
