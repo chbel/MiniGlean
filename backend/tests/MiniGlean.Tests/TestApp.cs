@@ -5,6 +5,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using MiniGlean.Api.Ai;
 using MiniGlean.Api.Controllers;
 using MiniGlean.Api.Domain;
 
@@ -27,6 +30,7 @@ public class TestApp : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:Database", database);
         builder.UseSetting("Jwt:Key", "tests-only-key-tests-only-key-tests-only-key");
         builder.UseSetting("RateLimits:AuthPerMinute", "100000");
+        builder.ConfigureTestServices(services => services.AddSingleton<IAiClient, FakeAi>());
     }
 
     public static string NewEmail() => $"{Guid.NewGuid():N}@example.com";
@@ -72,6 +76,29 @@ public class TestUser(HttpClient http, string email)
 
     public async Task<DocumentDto> UploadAsync(string fileName, string text) =>
         await Read<DocumentDto>(await UploadRawAsync(fileName, Encoding.UTF8.GetBytes(text)));
+
+    public async Task<DocumentDto> WaitForAsync(Guid documentId)
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            var document = await GetAsync<DocumentDto>($"/api/documents/{documentId}");
+            if (document.Status is DocumentStatus.Ready or DocumentStatus.Failed) return document;
+            await Task.Delay(50);
+        }
+        throw new TimeoutException("The document was not processed in time.");
+    }
+
+    public async Task<DocumentDto> UploadAndWaitAsync(string fileName, string text) => await WaitForAsync((await UploadAsync(fileName, text)).Id);
+
+    /// <summary>Returns the streamed events in order as (name, data).</summary>
+    public async Task<List<(string Name, JsonElement Data)>> AskAsync(string question, Guid? conversationId = null, Guid? collectionId = null, Guid? documentId = null, bool deep = false)
+    {
+        var response = await http.PostAsJsonAsync("/api/chat", new { question, conversationId, collectionId, documentId, deep });
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, body);
+        return body.Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(e => e.Split('\n'))
+            .Select(l => (l[0]["event: ".Length..], JsonDocument.Parse(l[1]["data: ".Length..]).RootElement)).ToList();
+    }
 
     public static async Task<T> Read<T>(HttpResponseMessage response)
     {

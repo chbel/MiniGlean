@@ -13,6 +13,7 @@ public static class Policies
 {
     public const string Admin = "admin";
     public const string AuthRateLimit = "auth";
+    public const string AiRateLimit = "ai";
 }
 
 public static class AuthSetup
@@ -53,6 +54,9 @@ public static class AuthSetup
             options.AddPolicy(Policies.AuthRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
                 http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = TimeSpan.FromMinutes(1) }));
+            options.AddPolicy(Policies.AiRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
+                http.User.FindFirst("sub")?.Value ?? "anonymous",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
         });
     }
 
