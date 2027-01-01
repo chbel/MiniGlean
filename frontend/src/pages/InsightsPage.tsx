@@ -52,7 +52,7 @@ function DailyChart({ days }: { days: Insights["days"] }) {
   const [active, setActive] = useState<number | null>(null);
   const max = Math.max(...days.map((d) => d.questions));
   // A round top line: the smallest of 2, 5, 10, 20, 50… that holds the highest bar.
-  const top = [1, 10, 100, 1000, 10000].flatMap((n) => [2 * n, 5 * n, 10 * n]).find((n) => n >= max) ?? max;
+  const top = [1, 10, 100, 1000, 10000].flatMap((n) => [2 * n, 4 * n, 10 * n]).find((n) => n >= max) ?? max;
   const shown = active === null ? null : days[active];
   return (
     <section aria-labelledby="daily">
