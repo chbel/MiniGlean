@@ -1,57 +1,55 @@
-import React from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
-import LoginPage from "./pages/LoginPage";
-import RegisterPage from "./pages/RegisterPage";
-import DashboardPage from "./pages/DashboardPage";
-import TeamPage from "./pages/TeamPage";
-import ProjectsPage from "./pages/ProjectsPage";
-import SettingsPage from "./pages/SettingsPage";
+import type { ReactNode } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { AppShell } from "./components/AppShell";
+import { Loading } from "./components/ui";
+import { useAuth, useMe } from "./lib/auth";
+import { AskPage } from "./pages/AskPage";
+import { InvitePage, LoginPage, RegisterPage } from "./pages/AuthPages";
+import { DocumentPage } from "./pages/DocumentPage";
+import { InsightsPage } from "./pages/InsightsPage";
+import { LandingPage } from "./pages/LandingPage";
+import { LibraryPage } from "./pages/LibraryPage";
+import { SearchPage } from "./pages/SearchPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { TeamPage } from "./pages/TeamPage";
 
-const RequireAuth: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const token = localStorage.getItem("token");
-  return token ? <>{children}</> : <Navigate to="/login" replace />;
-};
+function SignedIn() {
+  const { me } = useAuth();
+  const location = useLocation();
+  if (!me) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  // A new key per workspace drops every page's local state on a switch.
+  return <AppShell key={me.workspace.id} />;
+}
 
-const App: React.FC = () => {
+function SignedOut({ children }: { children: ReactNode }) {
+  const { me } = useAuth();
+  const from = (useLocation().state as { from?: string } | null)?.from;
+  return me ? <Navigate to={from ?? "/ask"} replace /> : children;
+}
+
+function AdminOnly({ children }: { children: ReactNode }) {
+  return useMe().isAdmin ? children : <Navigate to="/ask" replace />;
+}
+
+export function App() {
+  const { loading } = useAuth();
+  if (loading) return <Loading label="Opening MiniGlean" />;
   return (
     <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
-      <Route
-        path="/"
-        element={
-          <RequireAuth>
-            <DashboardPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/team"
-        element={
-          <RequireAuth>
-            <TeamPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/projects"
-        element={
-          <RequireAuth>
-            <ProjectsPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/settings"
-        element={
-          <RequireAuth>
-            <SettingsPage />
-          </RequireAuth>
-        }
-      />
+      <Route path="/" element={<SignedOut><LandingPage /></SignedOut>} />
+      <Route path="/login" element={<SignedOut><LoginPage /></SignedOut>} />
+      <Route path="/register" element={<SignedOut><RegisterPage /></SignedOut>} />
+      <Route path="/invite/:token" element={<InvitePage />} />
+      <Route element={<SignedIn />}>
+        <Route path="/ask/:id?" element={<AskPage />} />
+        <Route path="/search" element={<SearchPage />} />
+        <Route path="/library" element={<LibraryPage />} />
+        <Route path="/library/:id" element={<DocumentPage />} />
+        <Route path="/team" element={<TeamPage />} />
+        <Route path="/insights" element={<AdminOnly><InsightsPage /></AdminOnly>} />
+        <Route path="/settings" element={<SettingsPage />} />
+      </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
-};
-
-export default App;
+}
