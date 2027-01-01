@@ -1,5 +1,7 @@
 using System.Linq.Expressions;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using MiniGlean.Api.Auth;
 using MiniGlean.Api.Domain;
 
@@ -18,14 +20,21 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentUser cu
     public DbSet<Document> Documents => Set<Document>();
     public DbSet<DocumentFile> DocumentFiles => Set<DocumentFile>();
 
+    public DbSet<Passage> Passages => Set<Passage>();
+    public DbSet<Conversation> Conversations => Set<Conversation>();
+    public DbSet<Message> Messages => Set<Message>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
     {
         builder.Properties<WorkspaceRole>().HaveConversion<string>().HaveMaxLength(20);
+        builder.Properties<MessageRole>().HaveConversion<string>().HaveMaxLength(20);
         builder.Properties<DocumentStatus>().HaveConversion<string>().HaveMaxLength(20);
     }
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        b.HasPostgresExtension("vector");
+
         b.Entity<Workspace>().Property(x => x.Name).HasMaxLength(80);
 
         b.Entity<User>(e =>
@@ -73,6 +82,28 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, CurrentUser cu
         });
 
         b.Entity<DocumentFile>().HasKey(x => x.DocumentId);
+
+        b.Entity<Passage>(e =>
+        {
+            // No approximate vector index on purpose: an exact scan of one workspace is fast at this size
+            // and never misses a result, while a shared index can lose matches once filtered by workspace.
+            e.Property(x => x.Embedding).HasColumnType($"vector({Passage.EmbeddingSize})");
+            e.HasGeneratedTsVectorColumn(x => x.SearchVector, "simple", x => x.Text).HasIndex(x => x.SearchVector).HasMethod("GIN");
+            e.HasIndex(x => new { x.DocumentId, x.Index }).IsUnique();
+        });
+
+        b.Entity<Conversation>(e =>
+        {
+            e.Property(x => x.Title).HasMaxLength(120);
+            e.HasIndex(x => new { x.UserId, x.UpdatedAt });
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId);
+        });
+
+        b.Entity<Message>().HasIndex(x => x.CreatedAt);
+        b.Entity<Message>().Property(x => x.Sources).HasColumnType("jsonb").HasConversion(
+            v => JsonSerializer.Serialize(v, JsonSerializerOptions.Web),
+            v => JsonSerializer.Deserialize<List<Source>>(v, JsonSerializerOptions.Web)!,
+            new ValueComparer<List<Source>>((a, c) => a!.SequenceEqual(c!), v => v.Count, v => v.ToList()));
 
         foreach (var type in b.Model.GetEntityTypes().Select(t => t.ClrType).Where(typeof(IWorkspaceOwned).IsAssignableFrom).ToList())
         {

@@ -12,12 +12,14 @@ using Npgsql;
 namespace MiniGlean.Api.Controllers;
 
 public record DocumentDto(Guid Id, string Title, string FileName, string Extension, long Size, DocumentStatus Status, string? Error,
-    Guid? CollectionId, string? CollectionName, string? UploadedBy, bool CanManage, DateTime CreatedAt);
+    Guid? CollectionId, string? CollectionName, string? UploadedBy, bool CanManage, DateTime CreatedAt,
+    string? Summary, List<string> SuggestedQuestions, int PageCount, int PassageCount);
+public record PassageDto(long Id, int? Page, string Text);
 public record PageDto<T>(IReadOnlyList<T> Items, int Total);
 public record UpdateDocumentRequest([Required, StringLength(200)] string Title, Guid? CollectionId);
 
 [ApiController, Route("api/documents")]
-public class DocumentsController(AppDbContext db, CurrentUser current) : ControllerBase
+public class DocumentsController(AppDbContext db, CurrentUser current, DocumentQueue queue) : ControllerBase
 {
     private const int PageSize = 50;
 
@@ -75,7 +77,24 @@ public class DocumentsController(AppDbContext db, CurrentUser current) : Control
         {
             throw ApiException.Conflict("This exact file is already in your library.");
         }
+        queue.Wake();
         return await Get(document.Id, ct);
+    }
+
+    [HttpGet("{id:guid}/passages")]
+    public Task<List<PassageDto>> Passages(Guid id, CancellationToken ct) =>
+        db.Passages.Where(p => p.DocumentId == id).OrderBy(p => p.Index).Select(p => new PassageDto(p.Id, p.Page, p.Text)).ToListAsync(ct);
+
+    [HttpPost("{id:guid}/retry")]
+    public async Task<DocumentDto> Retry(Guid id, CancellationToken ct)
+    {
+        var document = await FindManageable(id, ct);
+        if (document.Status != DocumentStatus.Failed) throw ApiException.BadRequest("Only failed documents can be retried.");
+        document.Status = DocumentStatus.Queued;
+        document.Error = null;
+        await db.SaveChangesAsync(ct);
+        queue.Wake();
+        return await Get(id, ct);
     }
 
     [HttpPatch("{id:guid}")]
@@ -109,7 +128,8 @@ public class DocumentsController(AppDbContext db, CurrentUser current) : Control
     {
         var (userId, isAdmin) = (current.UserId, current.IsAdmin);
         return query.Select(d => new DocumentDto(d.Id, d.Title, d.FileName, d.Extension, d.Size, d.Status, d.Error,
-            d.CollectionId, d.Collection!.Name, d.UploadedBy!.Name, isAdmin || d.UploadedById == userId, d.CreatedAt));
+            d.CollectionId, d.Collection!.Name, d.UploadedBy!.Name, isAdmin || d.UploadedById == userId, d.CreatedAt,
+            d.Summary, d.SuggestedQuestions, d.PageCount, d.PassageCount));
     }
 
     private async Task<Document> FindManageable(Guid id, CancellationToken ct)
