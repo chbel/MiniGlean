@@ -16,3 +16,7 @@ Uploads/
 **/__pycache__/
 **/*.pyc
 **/AgenticRag/docs/
+# Build output
+frontend/dist/
+*.tsbuildinfo
+TestResults/
