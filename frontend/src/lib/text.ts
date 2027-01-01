@@ -8,10 +8,12 @@ export const formatDate = (iso: string) =>
 
 export const plural = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString()} ${count === 1 ? one : many}`;
 
-/** Turns [2] into a link the renderer shows as a citation. Unknown numbers stay as written. */
+/** Turns [2] into a link the renderer shows as a citation. Unknown numbers stay as written. A full stop goes before its citations, so it never wraps onto a line of its own. */
 export function linkCitations(markdown: string, sources: Source[]) {
   const known = new Set(sources.map((s) => s.number));
-  return markdown.replace(/\[(\d{1,2})\](?!\()/g, (match, n) => (known.has(Number(n)) ? `[${n}](#source-${n})` : match));
+  return markdown
+    .replace(/(?:\s*\[\d{1,2}\])+\.(?=\s|$)/g, (match) => `. ${match.slice(0, -1).trim()}`)
+    .replace(/\[(\d{1,2})\](?!\()/g, (match, n) => (known.has(Number(n)) ? `[${n}](#source-${n})` : match));
 }
 
 export function citedSources(answer: string, sources: Source[]) {
